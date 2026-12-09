@@ -88,15 +88,28 @@ export async function askMind(mind, req, stakes) {
     }
     if (!res.ok) throw new Error(`LLM ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const data = await res.json();
-    const parsed = JSON.parse(data.choices?.[0]?.message?.content ?? "{}");
+    const raw = data.choices?.[0]?.message?.content;
+    if (typeof raw !== "string" || !raw.trim()) throw new Error("LLM returned an empty answer");
+    const parsed = JSON.parse(raw);
+    // Integrity gate: a reply that doesn't score every option with a real 0-100 number, or has no
+    // argument, is not a live opinion. Fall back to the offline mind instead of labelling it "ai".
+    const scores = Array.isArray(parsed.scores) ? parsed.scores.map((v) => (typeof v === "number" ? v : Number(v))) : [];
+    if (scores.length !== req.options.length || !scores.every((v) => Number.isFinite(v) && v >= 0 && v <= 100)) {
+      throw new Error(`LLM returned invalid scores (${scores.length}/${req.options.length})`);
+    }
+    const argument = String(parsed.argument ?? "").trim();
+    if (!argument) throw new Error("LLM returned no argument");
+    const vetoes = Array.isArray(parsed.vetoes)
+      ? [...new Set(parsed.vetoes.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < req.options.length))]
+      : [];
     return {
       mind,
       live: true,
-      scores: Array.isArray(parsed.scores) ? parsed.scores.map(Number) : req.options.map(() => 50),
-      argument: String(parsed.argument ?? ""),
+      scores,
+      argument,
       steelman: String(parsed.steelman ?? ""),
       strike: String(parsed.strike ?? ""),
-      vetoes: Array.isArray(parsed.vetoes) ? parsed.vetoes.map(Number) : [],
+      vetoes,
       wildcard: parsed.wildcard ? String(parsed.wildcard) : undefined,
     };
   } catch (e) {
