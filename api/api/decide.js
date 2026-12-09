@@ -2,7 +2,26 @@ import { runDebate } from "../src/debate.js";
 
 const STAKES = ["low", "medium", "high"];
 
+// The Pixel app's WebView (https://localhost) and the web client call this API cross-origin.
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "content-type",
+};
+const withCors = (res) => {
+  for (const [k, v] of Object.entries(CORS)) res.headers.set(k, v);
+  return res;
+};
+
+export function OPTIONS() {
+  return new Response(null, { status: 204, headers: CORS });
+}
+
 export async function POST(request) {
+  return withCors(await handlePost(request));
+}
+
+async function handlePost(request) {
   let body;
   try {
     body = await request.json();
@@ -20,6 +39,10 @@ export async function POST(request) {
 }
 
 export async function GET(request) {
+  return withCors(await handleGet(request));
+}
+
+async function handleGet(request) {
   if (new URL(request.url).searchParams.get("diag") === "models" && process.env.GEMINI_API_KEY) {
     const r = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/models", {
       headers: { authorization: `Bearer ${process.env.GEMINI_API_KEY}` },
